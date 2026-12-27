@@ -86,6 +86,18 @@ mod background_tests {
         assert_eq!(profile(&mut s.cfg).buttons[8], 42);
     }
     #[test]
+    fn background_check_needs_a_fresh_mapped_hit_after_focus_loss() {
+        let mut check = KeyboardCheck::default();
+        check.sample(true, false, true);
+        assert!(check.input_seen && !check.mapped);
+        check.sample(true, true, true);
+        check.sample(true, true, false);
+        assert!(check.mapped && !check.background);
+        check.sample(false, false, false);
+        check.sample(true, true, false);
+        assert!(check.background);
+    }
+    #[test]
     fn x11_maps_simultaneous_physical_keys_to_linux_codes() {
         let mut keys = [0; 32];
         keys[5] = 0b11; // X11 keycodes 40 and 41 (D and F)
@@ -118,6 +130,12 @@ mod background_tests {
 }
 #[derive(Default)]
 pub struct State {
+    #[cfg(target_os = "linux")]
+    pub denied: Option<u32>,
+    #[cfg(target_os = "linux")]
+    pub recommended: Option<String>,
+    pub focused: bool,
+    pub check: KeyboardCheck,
     pub cfg: Config,
     pub devices: Vec<(String, String)>,
     pub status: String,
@@ -127,6 +145,22 @@ pub struct State {
     pub frame: Frame,
     pub local: Vec<u16>,
     pub taps: Vec<u16>,
+}
+#[derive(Default)]
+pub struct KeyboardCheck {
+    pub input_seen: bool,
+    pub mapped: bool,
+    pub background: bool,
+    was_down: bool,
+}
+impl KeyboardCheck {
+    fn sample(&mut self, any: bool, mapped: bool, focused: bool) {
+        self.input_seen |= any;
+        self.mapped |= mapped;
+        // Releasing focus with an existing held key must not count as a new hit.
+        self.background |= mapped && !self.was_down && !focused;
+        self.was_down = mapped;
+    }
 }
 pub type Shared = Arc<Mutex<State>>;
 pub fn profile(cfg: &mut Config) -> &mut Profile {
@@ -295,7 +329,13 @@ pub fn run(shared: Shared) -> Result<(), String> {
                 }
                 devices.push((id, label));
             }
-            shared.lock().unwrap().devices = devices;
+            let mut s = shared.lock().expect("input state");
+            #[cfg(target_os = "linux")]
+            {
+                s.recommended = keyboard.recommended.clone();
+                s.denied = keyboard.denied;
+            }
+            s.devices = devices;
         }
         let mut connected = true;
         if let Some(j) = &joy {
@@ -361,6 +401,7 @@ pub fn run(shared: Shared) -> Result<(), String> {
             profile(&mut s.cfg);
         }
         let p = &s.cfg.profiles[&profile_id];
+        let any_key = !held.is_empty();
         if source.starts_with("key:") && s.learn.is_none() {
             held.retain(|key| p.buttons.contains(key));
         }
@@ -381,13 +422,21 @@ pub fn run(shared: Shared) -> Result<(), String> {
         }
         motion.layout = active_layout;
         s.frame = motion.tick(t, buttons, axis, p, right);
+        if source.starts_with("key:") {
+            let focused = s.focused;
+            s.check.sample(
+                any_key,
+                buttons[..active_layout.keys().len()].contains(&true),
+                focused,
+            );
+        }
         let status = if connected {
             "Ready"
         } else {
             "Unavailable · retrying"
         };
         #[cfg(target_os = "linux")]
-        let status = if !connected && source.starts_with("key:") {
+        let status = if source.starts_with("key:") {
             keyboard.status.as_str()
         } else {
             status

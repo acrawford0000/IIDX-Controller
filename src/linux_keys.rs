@@ -1,4 +1,5 @@
 //! Opt-in keyboard input. Use a single read-only evdev node or the X server key map.
+use crate::keyboard_nodes::{Node, candidates};
 use evdev::{Device, EventType};
 use std::{fs, io, path::Path};
 use x11rb::{protocol::xproto::ConnectionExt, rust_connection::RustConnection};
@@ -8,6 +9,9 @@ pub struct Keyboard {
     device: Option<Device>,
     x11: Option<RustConnection>,
     pub status: String,
+    pub denied: Option<u32>,
+    opened: Option<u32>,
+    pub recommended: Option<String>,
 }
 
 fn open_keyboard(path: &Path) -> io::Result<Device> {
@@ -18,72 +22,96 @@ fn open_keyboard(path: &Path) -> io::Result<Device> {
 
 impl Keyboard {
     pub fn refresh(&mut self, source: &str, choices: &mut Vec<(String, String)>) {
+        self.denied = None;
+        self.recommended = None;
+        let entries = fs::read_dir("/sys/class/input");
+        let mut selected = None;
+        if let Ok(entries) = entries {
+            let nodes = entries
+                .flatten()
+                .filter_map(|entry| {
+                    let number = entry
+                        .file_name()
+                        .to_str()?
+                        .strip_prefix("event")?
+                        .parse()
+                        .ok()?;
+                    let dir = entry.path().join("device");
+                    let read = |file: &str| {
+                        fs::read_to_string(dir.join(file))
+                            .unwrap_or_default()
+                            .trim()
+                            .to_owned()
+                    };
+                    Node::new(
+                        read("name"),
+                        read("phys"),
+                        number,
+                        &read("capabilities/key"),
+                    )
+                })
+                .collect();
+            for (id, node) in candidates(nodes) {
+                let typing = node.typing();
+                if typing && self.recommended.is_none() {
+                    self.recommended = Some(id.clone());
+                }
+                let kind = if typing { "Keyboard" } else { "Other keys" };
+                let label = format!("{kind} · {} · event{}", node.name, node.number);
+                if source == id {
+                    selected = Some(node);
+                }
+                choices.push((id, label));
+            }
+        }
         if std::env::var_os("DISPLAY").is_some() || source == "key:x11" {
             choices.push((
-                "key:x11".into(),
-                "Keyboard · background (X11 / XWayland)".into(),
+                "key:x11".to_owned(),
+                "Keyboard · X11 / XWayland games only".into(),
             ));
         }
-        if source == "key:x11" && self.x11.is_none() {
-            self.x11 = RustConnection::connect(None).ok().map(|(conn, _)| conn);
-            self.status = "Cannot connect to X11. Select a physical keyboard.".into();
-        }
-        // Sysfs lets us show inaccessible keyboards without opening every input device.
-        let mut nodes: Vec<_> = fs::read_dir("/sys/class/input")
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.file_name())
-            .filter(|n| n.to_string_lossy().starts_with("event"))
-            .collect();
-        nodes.sort();
-        if self.device.is_none() && source.starts_with("key:") && source != "key:x11" {
-            self.status = "Keyboard disconnected. Retrying…".into();
-        }
-        for node in nodes {
-            let dir = Path::new("/sys/class/input").join(&node).join("device");
-            let read = |file: &str| {
-                fs::read_to_string(dir.join(file))
-                    .unwrap_or_default()
-                    .trim()
-                    .to_owned()
-            };
-            let name = read("name");
-            let phys = read("phys");
-            let id = format!("key:{name}:{phys}");
-            let bits = read("capabilities/key");
-            // Ignore mouse-only and power-button nodes. Keyboard rows, Space and arrows qualify.
-            let has_keys = bits
-                .split_whitespace()
-                .rev()
-                .take(2)
-                .enumerate()
-                .any(|(i, word)| {
-                    u64::from_str_radix(word, 16).is_ok_and(|v| {
-                        if i == 0 {
-                            v & !3 != 0
-                        } else {
-                            v & ((1u64 << 48) - 1) != 0
-                        }
-                    })
-                });
-            if name.is_empty() || (!has_keys && source != id) {
-                continue;
+        if source == "key:x11" {
+            if self.x11.is_none() {
+                self.x11 = RustConnection::connect(None).ok().map(|(conn, _)| conn);
             }
-            let path = Path::new("/dev/input").join(node);
-            let short = path.display();
-            if source == id && self.device.is_none() {
-                match open_keyboard(&path) {
-                    Ok(device) => self.device = Some(device),
-                    Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                        self.status = format!(
-                            "Read access needed for {short}. See Linux keyboard setup in README."
-                        );
-                    }
-                    Err(e) => self.status = format!("Cannot open {short} · {e}"),
-                }
+            self.status = if self.x11.is_some() {
+                "X11 connected · test a mapped key"
+            } else {
+                "Cannot connect to X11. Select a physical keyboard."
             }
-            choices.push((id, format!("Background · {name} ({short})")));
+            .into();
+            return;
+        }
+        if !source.starts_with("key:") {
+            return;
+        }
+        let Some(node) = selected else {
+            self.device = None;
+            self.opened = None;
+            self.status = "Keyboard missing. Reconnect it or select another device.".into();
+            return;
+        };
+        let path = node.path();
+        if self.device.is_some() && self.opened == Some(node.number) {
+            return;
+        }
+        self.device = None;
+        self.opened = None;
+        match open_keyboard(Path::new(&path)) {
+            Ok(device) => {
+                self.status = if node.typing() {
+                    format!("Direct keyboard · {path}")
+                } else {
+                    format!("{path} · limited key set. Try a Keyboard entry first.")
+                };
+                self.opened = Some(node.number);
+                self.device = Some(device);
+            }
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                self.denied = Some(node.number);
+                self.status = format!("Permission denied · {path}");
+            }
+            Err(e) => self.status = format!("Cannot open {path} · {e}"),
         }
     }
 
@@ -98,14 +126,15 @@ impl Keyboard {
                 return true;
             }
             self.x11 = None;
+            self.status = "X11 disconnected. Retrying…".into();
             return false;
         }
         let Some(device) = self.device.as_mut() else {
             return false;
         };
-        if read_keys(device, held).is_err() {
+        if let Err(error) = read_keys(device, held) {
             self.device = None;
-            self.status = "Keyboard unavailable. Retrying…".into();
+            self.status = format!("Keyboard read failed · {error}");
             held.clear();
             return false;
         }

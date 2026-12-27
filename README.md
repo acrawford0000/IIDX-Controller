@@ -52,8 +52,18 @@ A simultaneous chord lights and depresses every held key. The lower seven lamps 
 
 For an actual joystick such as **PowerA Controller INF&BMS #1**, select the controller directly. SDL processes its input in the background. If a controller emulates a keyboard or you play on a keyboard, choose one of the following in F1.
 
-- **Keyboard · background (X11 / XWayland)** appears when DISPLAY is available. Try it for X11 or XWayland games. Like [JKPS](https://github.com/Tonetfal/JKPS/blob/main/Source/LogKey.cpp) with [SFML](https://github.com/SFML/SFML/blob/2.6.x/src/SFML/Window/Unix/KeyboardImpl.cpp), this checks X server key state. The compositor can restrict which keys XWayland receives.
-- **Background · keyboard name (/dev/input/eventN)** reads a single Linux event device and works independently of window focus. Choose this for native Wayland games. Select the keyboard you actually play on. Some keyboards expose separate media-key interfaces. If the status says read access is needed, confirm the keyboard name and event number using `ls -l /dev/input/by-id/*-event-kbd` or `cat /proc/bus/input/devices`. Ask your administrator for read access to that device only. PawDeck retries automatically.
+### Native Wayland
+
+1. Press **F1** and click **Use Keyboard** for the suggested device, or choose **Keyboard · name · eventN** in the input list. Select the physical keyboard you play on. Use **Other keys** for specialized keypads. PawDeck prioritizes full keyboards and distinguishes multiple interfaces on the same device. It opens only the selected keyboard, read-only, without grabbing it. Neither X11 nor XWayland is required.
+2. If you see **Permission denied**, check that the keyboard name and event number match using `ls -l /dev/input/by-id/*-event-kbd` or `cat /proc/bus/input/devices`. If you agree to the access described below, click **Copy keyboard permission command**, review it, and run it in your terminal. The button only copies text. The command requires the ACL utilities and administrator authorization. You can also ask your administrator for a device-specific seat rule. PawDeck retries automatically.
+3. Tap a mapped key, release it, switch to the game and tap again. Return to setup. **Passed** means a new mapped hit arrived while the overlay was unfocused. **Input received but no lane matched** means you should rebind the lanes on this source. If you see **No keys detected**, try the other keyboard interface or check for a remapper grabbing the device. **Reset input test** clears test indicators. The test stores flags in memory, with no typed text or key history.
+4. If the input test passes but you cannot see the desktop overlay above the game, check the compositor’s window rules or OBS source below.
+
+### Optional X11 support
+
+**Keyboard · X11 / XWayland games only** appears when DISPLAY is available. Like [JKPS](https://github.com/Tonetfal/JKPS/blob/main/Source/LogKey.cpp) with [SFML](https://github.com/SFML/SFML/blob/2.6.x/src/SFML/Window/Unix/KeyboardImpl.cpp), this checks X server key state. The compositor can restrict which keys XWayland receives. Use the direct device for native Wayland.
+
+### Device permission
 
 Raw device access can reveal all keys from that keyboard to processes with permission. Avoid running PawDeck as root or granting blanket access to all input devices. If you control the machine and choose a temporary ACL, use `sudo setfacl -m "u:$USER:r" /dev/input/eventN` with the verified node number. This grant lasts until removed or the device node is recreated. To remove a new grant, switch away from that input in PawDeck and run `sudo setfacl -x "u:$USER" /dev/input/eventN` on the same node. Event numbers can change after reconnecting.
 
@@ -67,7 +77,7 @@ On Windows right-click → **Always on top**. Borderless games work best. Exclus
 
 The input worker polls SDL2 joysticks separately from the renderer and consumes queued button presses. Ordinary buttons, hats, rotary axes, centered axes and keyboard output are supported. The mapper uses one input source at a time. Mouse-only platters, split keyboard-plus-joystick sources, double play, controller lighting and proprietary USB protocols are outside this version. Try an alternative controller firmware mode if available. No game memory access, input injection or device grabbing is needed.
 
-The Windows build and loopback page were run on Windows. Tests include a virtual SDL joystick with multiple buttons, hat and axis, both deck layouts, scratch with a full chord, wraparound, jitter and release. Linux was cross-compiled and inspected, without a live compositor test. No physical IIDX hardware was available. Actual device modes and simultaneous game access need verification on your setup.
+The Windows build and loopback page were run on Windows. Tests include a virtual SDL joystick with multiple buttons, hat and axis, both deck layouts, scratch with a full chord, wraparound, jitter and release. The Linux build was tested under Weston in a virtual machine with X11 disabled, an unprivileged user and an emulated keyboard. It recovered from a denied device after read access was granted and reported subsequent chords through the OBS feed. No physical IIDX hardware was available. Actual device modes and simultaneous game access need verification on your setup.
 
 ## Memory and CPU check
 

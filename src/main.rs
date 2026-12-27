@@ -1,6 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod desktop;
 mod input;
+#[cfg(any(target_os = "linux", test))]
+mod keyboard_nodes;
 mod layout;
 #[cfg(target_os = "linux")]
 mod linux_keys;

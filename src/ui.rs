@@ -74,6 +74,7 @@ impl App {
         let context = root.ctx().clone();
         let ctx = &context;
         let mut s = self.shared.lock().unwrap();
+        s.focused = ctx.input(|i| i.focused);
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.settings = false;
             self.background_open = false;
@@ -281,6 +282,7 @@ fn choose_layout(ui: &mut egui::Ui, s: &mut State) {
         {
             s.learn = None;
             s.release_local();
+            s.check = Default::default();
             ui.close();
         }
     }
@@ -310,11 +312,54 @@ fn show_controls(
                 ui.selectable_value(&mut s.cfg.source, id.clone(), label);
             }
         });
+    #[cfg(target_os = "linux")]
+    if (s.cfg.source == "local" || s.cfg.source == "key:x11" || s.cfg.source == "demo")
+        && let Some(id) = &s.recommended
+        && let Some((_, label)) = s.devices.iter().find(|(key, _)| key == id)
+    {
+        ui.small("Native Wayland · choose your physical keyboard for background input.");
+        if ui.button(format!("Use {label}")).clicked() {
+            s.cfg.source = id.clone();
+        }
+    }
     if old != s.cfg.source {
+        s.check = Default::default();
+        s.status.clear();
+        #[cfg(target_os = "linux")]
+        {
+            s.denied = None;
+        }
         s.release_local();
         s.learn = None;
     }
     ui.label(&s.status);
+    #[cfg(target_os = "linux")]
+    if let Some(index) = s.denied
+        && s.cfg.source.starts_with("key:")
+    {
+        ui.small("Verify this is your keyboard first. The command gives your user read access to all keys on this device until it is reconnected. Run it in a terminal only if you agree.");
+        let cmd = format!("sudo setfacl -m \"u:$(id -u):r\" /dev/input/event{index}");
+        ui.add(egui::Label::new(egui::RichText::new(&cmd).monospace()).wrap());
+        if ui.button("Copy keyboard permission command").clicked() {
+            ui.ctx().copy_text(cmd);
+        }
+        ui.small("PawDeck retries automatically. No restart needed.");
+    }
+    if s.cfg.source.starts_with("key:") && !s.status.starts_with("Permission denied") {
+        let result = if s.check.background {
+            "Passed · mapped input received in background"
+        } else if s.check.mapped {
+            "Mapped input received. Switch to the game and tap again."
+        } else if s.check.input_seen {
+            "Input received but no lane matched. Rebind below."
+        } else {
+            "No keys detected yet. Tap a mapped key in the game."
+        };
+        ui.label(result);
+        if ui.small_button("Reset input test").clicked() {
+            s.check = Default::default();
+        }
+    }
     if s.cfg.source == "local" {
         ui.small("Focused only. Select a background keyboard above to play in another window.");
     }
