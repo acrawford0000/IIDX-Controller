@@ -56,6 +56,45 @@ mod background_tests {
         assert_eq!(cfg.profiles.len(), 9);
     }
     #[test]
+    fn focused_bindings_persist_per_layout_and_never_use_old_dummy_indices() {
+        let mut s = State::default();
+        s.cfg.source = "local".into();
+        s.cfg.layout = Layout::Mania4;
+        s.cfg
+            .profiles
+            .insert("Mania4/local".into(), Profile::default());
+        assert_eq!(profile(&mut s.cfg).buttons[..4], [32, 33, 36, 37]);
+        s.learn = Some(0);
+        assert!(s.local_event(30, true));
+        assert!(s.local.is_empty());
+        s.local_event(30, false);
+        s.local_event(30, true);
+        s.local_event(33, true);
+        s.local_event(33, false);
+        assert_eq!(s.local, [30]);
+        assert_eq!(s.taps, [30, 33]);
+        s.release_local();
+        assert!(s.local.is_empty() && s.taps.is_empty());
+        let mut cfg: Config = serde_json::from_slice(&serde_json::to_vec(&s.cfg).unwrap()).unwrap();
+        assert_eq!(profile(&mut cfg).buttons[0], 30);
+        cfg.layout = Layout::Mania5;
+        assert_eq!(profile(&mut cfg).buttons[0], 32);
+        cfg.layout = Layout::Iidx;
+        s.cfg = cfg;
+        s.learn = Some(8);
+        assert!(s.local_event(42, true));
+        assert_eq!(profile(&mut s.cfg).buttons[8], 42);
+    }
+    #[test]
+    fn x11_maps_simultaneous_physical_keys_to_linux_codes() {
+        let mut keys = [0; 32];
+        keys[5] = 0b11; // X11 keycodes 40 and 41 (D and F)
+        keys[8] = 0b10; // X11 keycode 65 (Space)
+        let mut held = Vec::new();
+        decode_x11_keys(&keys, &mut held);
+        assert_eq!(held, [32, 33, 57]);
+    }
+    #[test]
     fn older_settings_keep_their_layout_and_start_transparent() {
         let cfg: Config = serde_json::from_str(r#"{"right":true,"top":true}"#).unwrap();
         assert!(cfg.right && cfg.top);
@@ -86,11 +125,13 @@ pub struct State {
     pub axes: Vec<i16>,
     pub learn: Option<usize>,
     pub frame: Frame,
-    pub local: [bool; 9],
+    pub local: Vec<u16>,
+    pub taps: Vec<u16>,
 }
 pub type Shared = Arc<Mutex<State>>;
 pub fn profile(cfg: &mut Config) -> &mut Profile {
-    let key = cfg.source.starts_with("key");
+    let focused = cfg.source == "local";
+    let key = focused || cfg.source.starts_with("key:");
     let layout = cfg.layout;
     cfg.profiles
         .entry(layout.profile_id(&cfg.source))
@@ -98,7 +139,7 @@ pub fn profile(cfg: &mut Config) -> &mut Profile {
             if key {
                 Profile {
                     axis: None,
-                    buttons: layout.keyboard(),
+                    buttons: layout.keyboard(focused),
                     ..Default::default()
                 }
             } else {
@@ -133,20 +174,49 @@ fn demo(t: f64, layout: Layout) -> [bool; 9] {
     }
     b
 }
-#[cfg(target_os = "linux")]
-fn keyboards() -> Vec<(String, String)> {
-    evdev::enumerate()
-        .filter_map(|(path, d)| {
-            let keys = d.supported_keys()?;
-            if !keys.iter().any(|k| k.0 > 0 && k.0 < 256) {
-                return None;
+impl State {
+    pub fn release_local(&mut self) {
+        self.local.clear();
+        self.taps.clear();
+    }
+    pub fn local_event(&mut self, code: u16, pressed: bool) -> bool {
+        if self.cfg.source != "local" {
+            return false;
+        }
+        if !pressed {
+            self.local.retain(|&k| k != code);
+            return false;
+        }
+        if let Some(slot) = self.learn.take() {
+            profile(&mut self.cfg).buttons[slot] = code;
+            return true;
+        }
+        if !profile(&mut self.cfg).buttons.contains(&code) {
+            return false;
+        }
+        if !self.local.contains(&code) {
+            self.local.push(code);
+            if !self.taps.contains(&code) {
+                self.taps.push(code);
             }
-            let name = d.name().unwrap_or("Keyboard");
-            let id = format!("key:{name}:{}", d.physical_path().unwrap_or_default());
-            Some((id, format!("{name} ({})", path.display())))
-        })
-        .collect()
+        }
+        false
+    }
 }
+#[cfg(any(target_os = "linux", test))]
+pub fn decode_x11_keys(keys: &[u8; 32], held: &mut Vec<u16>) {
+    // The Linux XKB evdev mapping offsets physical keycodes by eight.
+    for (byte, &mask) in keys.iter().enumerate().skip(1) {
+        if mask != 0 {
+            for bit in 0..8 {
+                if mask & (1 << bit) != 0 {
+                    held.push(((byte - 1) * 8 + bit) as u16);
+                }
+            }
+        }
+    }
+}
+
 pub fn run(shared: Shared) -> Result<(), String> {
     sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
     let sdl = sdl2::init()?;
@@ -154,7 +224,7 @@ pub fn run(shared: Shared) -> Result<(), String> {
     let mut pump = sdl.event_pump()?;
     let mut joy: Option<sdl2::joystick::Joystick> = None;
     #[cfg(target_os = "linux")]
-    let mut keyboard: Option<evdev::Device> = None;
+    let mut keyboard = crate::linux_keys::Keyboard::default();
     let mut source = String::new();
     let mut motion = Motion::default();
     let start = Instant::now();
@@ -194,7 +264,7 @@ pub fn run(shared: Shared) -> Result<(), String> {
             joy = None;
             #[cfg(target_os = "linux")]
             {
-                keyboard = None;
+                keyboard = Default::default();
             }
             motion = Motion::default();
             previous.clear();
@@ -210,20 +280,7 @@ pub fn run(shared: Shared) -> Result<(), String> {
             #[cfg(windows)]
             devices.push(("key:win".into(), "Keyboard · background".into()));
             #[cfg(target_os = "linux")]
-            for (id, label) in keyboards() {
-                if id == source && keyboard.is_none() {
-                    keyboard = evdev::enumerate()
-                        .find(|(_, d)| {
-                            format!(
-                                "key:{}:{}",
-                                d.name().unwrap_or("Keyboard"),
-                                d.physical_path().unwrap_or_default()
-                            ) == id
-                        })
-                        .map(|(_, d)| d);
-                }
-                devices.push((id, label));
-            }
+            keyboard.refresh(&source, &mut devices);
             let mut counts = BTreeMap::new();
             for i in 0..js.num_joysticks()? {
                 let Ok(guid) = js.device_guid(i) else {
@@ -278,12 +335,7 @@ pub fn run(shared: Shared) -> Result<(), String> {
             }
             #[cfg(target_os = "linux")]
             {
-                if let Some(keys) = keyboard.as_ref().and_then(|d| d.get_key_state().ok()) {
-                    held.extend(keys.iter().map(|k| k.0));
-                } else {
-                    keyboard = None;
-                    connected = false;
-                }
+                connected = keyboard.poll(&mut held);
             }
         }
         let mut s = shared.lock().unwrap();
@@ -291,22 +343,29 @@ pub fn run(shared: Shared) -> Result<(), String> {
             drop(s);
             continue;
         }
-        if let Some(slot) = s.learn
+        if source != "local"
+            && let Some(slot) = s.learn
             && let Some(&key) = held.iter().find(|k| !previous.contains(k))
         {
             profile(&mut s.cfg).buttons[slot] = key;
             s.learn = None;
         }
-        let local = s.local;
+        if source == "local" {
+            held.extend_from_slice(&s.local);
+            held.append(&mut s.taps);
+            held.sort_unstable();
+            held.dedup();
+        }
         let right = s.cfg.right;
         if !s.cfg.profiles.contains_key(&profile_id) {
             profile(&mut s.cfg);
         }
         let p = &s.cfg.profiles[&profile_id];
+        if source.starts_with("key:") && s.learn.is_none() {
+            held.retain(|key| p.buttons.contains(key));
+        }
         let buttons = if source == "demo" {
             demo(t, active_layout)
-        } else if source == "local" {
-            local
         } else {
             p.buttons.map(|code| held.contains(&code))
         };
@@ -326,6 +385,12 @@ pub fn run(shared: Shared) -> Result<(), String> {
             "Ready"
         } else {
             "Unavailable · retrying"
+        };
+        #[cfg(target_os = "linux")]
+        let status = if !connected && source.starts_with("key:") {
+            keyboard.status.as_str()
+        } else {
+            status
         };
         if s.status != status {
             s.status.clear();

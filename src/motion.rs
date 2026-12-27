@@ -51,7 +51,7 @@ impl Motion {
         for (i, &active) in lit.iter().take(count).enumerate() {
             let key = if wide(i) {
                 21
-            } else if i % 2 == 1 {
+            } else if jam && i % 2 == 1 {
                 19
             } else {
                 17
@@ -97,7 +97,16 @@ impl Motion {
             f.push((9, *pos as i32 - 58, ty - 89, hand == 1));
         }
         for (i, &active) in lit.iter().take(count).enumerate() {
-            f.push((if active { 14 + i % 2 } else { 13 }, x(i) - 21, 440, false));
+            f.push((
+                if active {
+                    if jam { 14 + i % 2 } else { 14 }
+                } else {
+                    13
+                },
+                x(i) - 21,
+                440,
+                false,
+            ));
             if active && t - self.hits[i] < 0.095 {
                 f.push((
                     11,
@@ -251,6 +260,23 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn all_mania_keys_are_white_at_rest_and_light_on_hit() {
+        for layout in Layout::ALL
+            .into_iter()
+            .filter(|l| !matches!(l, Layout::Iidx | Layout::O2Jam))
+        {
+            let mut m = Motion {
+                layout,
+                ..Default::default()
+            };
+            for (t, pressed, sprite) in [(1., false, 17), (2., true, 18), (3., false, 17)] {
+                let f = m.tick(t, [pressed; 9], None, &Profile::default(), false);
+                assert_eq!(f.iter().filter(|s| s.0 == sprite).count(), layout.lanes());
+                assert!(!f.iter().any(|s| s.0 >= 19));
+            }
+        }
+    }
     #[test]
     fn key_banks_face_chen_and_show_only_playable_lanes() {
         for layout in Layout::ALL.into_iter().skip(1) {

@@ -54,16 +54,22 @@ impl Layout {
         self.keys().len().min(7)
     }
     pub fn profile_id(self, source: &str) -> String {
+        // Old local profiles contained unused joystick indices, not keyboard bindings.
+        let source = if source == "local" {
+            "focused-scan"
+        } else {
+            source
+        };
         if self == Self::Iidx {
             source.to_owned()
         } else {
             format!("{self:?}/{source}")
         }
     }
-    pub fn keyboard(self) -> [u16; 9] {
+    pub fn keyboard(self, focused: bool) -> [u16; 9] {
         let mut codes = [u16::MAX; 9];
         for (code, &key) in codes.iter_mut().zip(self.keys()) {
-            *code = if cfg!(windows) {
+            *code = if cfg!(windows) && !focused {
                 u16::from(key)
             } else {
                 match key {

@@ -122,6 +122,42 @@ impl ApplicationHandler for Runner {
     }
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(d) = &mut self.0 else { return };
+        if matches!(event, WindowEvent::Focused(false)) {
+            let mut s = d.app.shared.lock().expect("input state");
+            s.release_local();
+            if s.cfg.source == "local" {
+                s.learn = None;
+            }
+        }
+        if let WindowEvent::KeyboardInput {
+            event: ref key,
+            is_synthetic: false,
+            ..
+        } = event
+        {
+            use winit::{
+                keyboard::{KeyCode, PhysicalKey},
+                platform::scancode::PhysicalKeyExtScancode,
+            };
+            if !key.repeat
+                && !matches!(
+                    key.physical_key,
+                    PhysicalKey::Code(KeyCode::F1 | KeyCode::Escape)
+                )
+                && let Some(code) = key
+                    .physical_key
+                    .to_scancode()
+                    .and_then(|v| u16::try_from(v).ok())
+                && d.app
+                    .shared
+                    .lock()
+                    .expect("input state")
+                    .local_event(code, key.state.is_pressed())
+            {
+                d.dirty = true;
+                return;
+            }
+        }
         let response = d.state.on_window_event(&d.window, &event);
         d.dirty |= response.repaint;
         match event {

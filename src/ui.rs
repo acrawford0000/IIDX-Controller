@@ -74,30 +74,6 @@ impl App {
         let context = root.ctx().clone();
         let ctx = &context;
         let mut s = self.shared.lock().unwrap();
-        let keys = s.cfg.layout.keys();
-        s.local = ctx.input(|input| {
-            let mut local = [false; 9];
-            for (pressed, &k) in local.iter_mut().zip(keys) {
-                let key = match k {
-                    b' ' => Key::Space,
-                    b'A' => Key::A,
-                    b'S' => Key::S,
-                    b'D' => Key::D,
-                    b'F' => Key::F,
-                    b'G' => Key::G,
-                    b'J' => Key::J,
-                    b'K' => Key::K,
-                    b'L' => Key::L,
-                    b'Z' => Key::Z,
-                    b'X' => Key::X,
-                    b'C' => Key::C,
-                    b'V' => Key::V,
-                    _ => unreachable!("known layout key"),
-                };
-                *pressed = input.focused && input.key_down(key);
-            }
-            local
-        });
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.settings = false;
             self.background_open = false;
@@ -266,6 +242,37 @@ impl App {
     }
 }
 
+fn key_label(code: u16, local: bool) -> String {
+    use winit::{keyboard::PhysicalKey, platform::scancode::PhysicalKeyExtScancode};
+    if local || cfg!(target_os = "linux") {
+        if let PhysicalKey::Code(key) = PhysicalKey::from_scancode(u32::from(code)) {
+            let name = format!("{key:?}");
+            return name
+                .trim_start_matches("Key")
+                .trim_start_matches("Digit")
+                .to_owned();
+        }
+    } else {
+        if matches!(code,48..=57|65..=90) {
+            return char::from(code as u8).to_string();
+        }
+        if let Some(name) = match code {
+            32 => Some("Space"),
+            13 => Some("Enter"),
+            9 => Some("Tab"),
+            160 => Some("LShift"),
+            161 => Some("RShift"),
+            162 => Some("LCtrl"),
+            163 => Some("RCtrl"),
+            164 => Some("LAlt"),
+            165 => Some("RAlt"),
+            _ => None,
+        } {
+            return name.to_string();
+        }
+    }
+    code.to_string()
+}
 fn choose_layout(ui: &mut egui::Ui, s: &mut State) {
     for layout in Layout::ALL {
         if ui
@@ -273,7 +280,7 @@ fn choose_layout(ui: &mut egui::Ui, s: &mut State) {
             .changed()
         {
             s.learn = None;
-            s.local = [false; 9];
+            s.release_local();
             ui.close();
         }
     }
@@ -304,33 +311,25 @@ fn show_controls(
             }
         });
     if old != s.cfg.source {
+        s.release_local();
         s.learn = None;
     }
     ui.label(&s.status);
     if s.cfg.source == "local" {
-        if s.cfg.layout == Layout::Iidx {
-            ui.label("Keys   Z S X D C F V     /     Scratch   A G");
-        } else {
-            let names = s
-                .cfg
-                .layout
-                .keys()
-                .iter()
-                .map(|&k| {
-                    if k == b' ' {
-                        "Space".into()
-                    } else {
-                        char::from(k).to_string()
-                    }
-                })
-                .collect::<Vec<_>>();
-            ui.label(format!("Keys   {}", names.join("  ")));
-        }
-    } else if s.cfg.source == "demo" {
+        ui.small("Focused only. Select a background keyboard above to play in another window.");
+    }
+    if s.cfg.source == "key:x11" {
+        ui.small("For X11 / XWayland games. For native Wayland, select a physical keyboard.");
+    }
+    if s.cfg.source == "demo" {
         ui.label("Choose your controller above, or try the focused keyboard without hardware.");
     } else {
-        let key = s.cfg.source.starts_with("key");
+        let local = s.cfg.source == "local";
+        let key = local || s.cfg.source.starts_with("key:");
         ui.small("Click a binding, then press its input. Right-click to clear.");
+        if local && s.learn.is_some() {
+            ui.small("Press a key. F1 and Escape are reserved.");
+        }
         let layout = s.cfg.layout;
         let p = input::profile(&mut s.cfg);
         ui.horizontal_wrapped(|ui| {
@@ -347,6 +346,8 @@ fn show_controls(
                     "…".into()
                 } else if code == u16::MAX {
                     "–".into()
+                } else if key {
+                    key_label(code, local)
                 } else {
                     code.to_string()
                 };

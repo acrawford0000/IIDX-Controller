@@ -2,6 +2,8 @@
 mod desktop;
 mod input;
 mod layout;
+#[cfg(target_os = "linux")]
+mod linux_keys;
 mod motion;
 mod obs;
 mod scene;

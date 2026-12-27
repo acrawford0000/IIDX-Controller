@@ -15,7 +15,9 @@ A Rust desktop overlay for IIDX, BMS, osu!mania and O2Jam, with a separate OBS v
 
 ## Choose a controller
 
-Right-click → **Layout** or press **F1** and use the top dropdown. K1 is always on Chen’s left (viewer’s right). The straight key boxes have no platter. Each device remembers separate bindings for each layout. The focused keyboard uses the presets below. For custom bindings, select a background keyboard or joystick and click each lane.
+Right-click → **Layout** or press **F1** and use the top dropdown. K1 is always on Chen’s left (viewer’s right). The straight key boxes have no platter. Each device remembers separate bindings for each layout. All osu!mania keycaps are white at rest and light up mint when pressed. O2Jam and IIDX retain their contrasting keycaps.
+
+**Change bindings** — Press F1 and select a layout and input source. Click a lane or scratch button, then press its new key or controller button. Click again to cancel, right-click to clear, or use **Reset bindings** for this layout and source. Changes save automatically. The focused keyboard uses physical keys, with F1 and Escape reserved for setup. The following presets use US keyboard positions.
 
 | Layout | Keyboard preset from Chen’s left to right |
 | --- | --- |
@@ -41,10 +43,19 @@ Right-click the artwork and select **Background color…**. Pick a color or ente
 2. Click **K1**, press and release the first white key, then repeat through **K7** in playing order. Right-click a binding to clear. The live display uses zero-based button numbers. Hat directions start at 256 in up, right, down, left order. The defaults assume buttons 0–6 and axis 0. Verify them.
 3. **Rotating axis** — Turn the platter slowly and select the axis whose number changes. The app handles signed 16-bit wraparound. Increase Threshold for drift or lower it for missed slow movement. Speed changes the visual rotation. Reverse flips direction.
 4. **Centered axis** — For a direction signal that returns to zero, enable Centered axis. Start with a threshold around 8000. **Two buttons or a hat** — Select Digital only and bind CCW and CW independently. If the controller reports both digital and analog scratch, clear the unused bindings.
-5. **Keyboard mode** — On Windows choose Keyboard · background. On Linux choose the readable input device shown with its /dev/input/event path. Use the same binding procedure. Linux needs read permission for that specific event device. Ask the system administrator for a device-specific seat rule if needed. Avoid granting access to every keyboard. The focused test keyboard needs no special permissions.
+5. **Keyboard mode** — Use **Keyboard · focused window** to test keys in PawDeck itself. To switch to your game, first select **Keyboard · background** on Windows or a Linux background option below. Bindings are saved independently for each source.
 6. Settings save in %APPDATA%/PawDeck/settings.json or $XDG_CONFIG_HOME/PawDeck/settings.json (normally ~/.config/PawDeck/settings.json). Set PAWDECK_CONFIG to an absolute JSON file path to use a separate settings file. Switch back to Demo rhythm to stop monitoring the selected input. The background keyboard mode is opt-in and the choice persists. Avoid binding sensitive shortcuts. Raw typing is never written to a log.
 
 A simultaneous chord lights and depresses every held key. The lower seven lamps remain visible under the sleeves. Each hand follows the newest hit in its half. While scratching, the free hand tracks all lanes. Short taps remain visible for about 54 ms after release and the scratch pose holds for 115 ms after motion.
+
+## Linux keyboard setup
+
+For an actual joystick such as **PowerA Controller INF&BMS #1**, select the controller directly. SDL processes its input in the background. If a controller emulates a keyboard or you play on a keyboard, choose one of the following in F1.
+
+- **Keyboard · background (X11 / XWayland)** appears when DISPLAY is available. Try it for X11 or XWayland games. Like [JKPS](https://github.com/Tonetfal/JKPS/blob/main/Source/LogKey.cpp) with [SFML](https://github.com/SFML/SFML/blob/2.6.x/src/SFML/Window/Unix/KeyboardImpl.cpp), this checks X server key state. The compositor can restrict which keys XWayland receives.
+- **Background · keyboard name (/dev/input/eventN)** reads a single Linux event device and works independently of window focus. Choose this for native Wayland games. Select the keyboard you actually play on. Some keyboards expose separate media-key interfaces. If the status says read access is needed, confirm the keyboard name and event number using `ls -l /dev/input/by-id/*-event-kbd` or `cat /proc/bus/input/devices`. Ask your administrator for read access to that device only. PawDeck retries automatically.
+
+Raw device access can reveal all keys from that keyboard to processes with permission. Avoid running PawDeck as root or granting blanket access to all input devices. If you control the machine and choose a temporary ACL, use `sudo setfacl -m "u:$USER:r" /dev/input/eventN` with the verified node number. This grant lasts until removed or the device node is recreated. To remove a new grant, switch away from that input in PawDeck and run `sudo setfacl -x "u:$USER" /dev/input/eventN` on the same node. Event numbers can change after reconnecting.
 
 ## Stream and pin
 
