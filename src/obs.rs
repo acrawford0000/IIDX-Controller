@@ -26,13 +26,22 @@ pub fn start(shared: Shared, pngs: Vec<Vec<u8>>) -> bool {
                         Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap(),
                     ));
                 }
-                "/events" => {
+                "/events" | "/events/v2" => {
+                    let with_background = req.url() == "/events/v2";
                     let state = shared.clone();
                     thread::spawn(move || {
                         let mut out = req.into_writer();
                         if write!(out,"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").is_err(){return;}
                         loop {
-                            let data = serde_json::to_string(&state.lock().unwrap().frame).unwrap();
+                            let data = {
+                                let s = state.lock().unwrap();
+                                if with_background {
+                                    serde_json::to_string(&(s.cfg.background(), &s.frame))
+                                } else {
+                                    serde_json::to_string(&s.frame)
+                                }
+                            }
+                            .unwrap();
                             if write!(out, "data: {data}\n\n")
                                 .and_then(|_| out.flush())
                                 .is_err()

@@ -13,6 +13,8 @@ pub struct Config {
     pub profiles: BTreeMap<String, Profile>,
     pub right: bool,
     pub top: bool,
+    pub transparent: bool,
+    pub background_rgb: [u8; 3],
 }
 impl Default for Config {
     fn default() -> Self {
@@ -21,7 +23,39 @@ impl Default for Config {
             profiles: BTreeMap::new(),
             right: false,
             top: false,
+            transparent: true,
+            background_rgb: [222, 215, 252],
         }
+    }
+}
+impl Config {
+    pub fn background(&self) -> Option<[u8; 3]> {
+        (!self.transparent).then_some(self.background_rgb)
+    }
+}
+#[cfg(test)]
+mod background_tests {
+    use super::*;
+    #[test]
+    fn older_settings_keep_their_layout_and_start_transparent() {
+        let cfg: Config = serde_json::from_str(r#"{"right":true,"top":true}"#).unwrap();
+        assert!(cfg.right && cfg.top);
+        assert_eq!(cfg.background(), None);
+    }
+    #[test]
+    fn transparency_preserves_the_last_solid_color() {
+        let mut cfg = Config {
+            background_rgb: [17, 98, 234],
+            transparent: false,
+            ..Default::default()
+        };
+        assert_eq!(cfg.background(), Some([17, 98, 234]));
+        cfg.transparent = true;
+        let mut restored: Config =
+            serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
+        assert_eq!(restored.background(), None);
+        restored.transparent = false;
+        assert_eq!(restored.background(), Some([17, 98, 234]));
     }
 }
 #[derive(Default)]

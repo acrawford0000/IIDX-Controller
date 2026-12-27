@@ -15,6 +15,7 @@ pub struct App {
     shared: Shared,
     images: Vec<egui::TextureHandle>,
     settings: bool,
+    background_open: bool,
     path: PathBuf,
     saved: Config,
     obs: bool,
@@ -30,9 +31,13 @@ fn level(ctx: &egui::Context, on: bool) {
 }
 impl App {
     pub fn new(ctx: &egui::Context) -> Self {
-        let path = dirs::config_dir()
-            .unwrap_or_default()
-            .join("PawDeck/settings.json");
+        let path = std::env::var_os("PAWDECK_CONFIG")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                dirs::config_dir()
+                    .unwrap_or_default()
+                    .join("PawDeck/settings.json")
+            });
         let saved: Config = fs::read(&path)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
@@ -71,6 +76,7 @@ impl App {
             shared,
             images,
             settings: false,
+            background_open: false,
             hint: !path.exists() || saved.source == "demo",
             path,
             saved,
@@ -101,15 +107,21 @@ impl eframe::App for App {
         });
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.settings = false;
+            self.background_open = false;
             s.learn = None;
         }
         if ctx.input(|i| i.key_pressed(Key::F1)) {
             self.settings = !self.settings;
+            self.background_open = false;
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
                 let rect = ui.max_rect();
+                if let Some([r, g, b]) = s.cfg.background() {
+                    ui.painter()
+                        .rect_filled(rect, 0., egui::Color32::from_rgb(r, g, b));
+                }
                 let scale = (rect.width() / 800.).min(rect.height() / 480.);
                 let origin = rect.center() - vec2(400., 240.) * scale;
                 for &(id, x, y, flip) in &s.frame {
@@ -151,12 +163,14 @@ impl eframe::App for App {
                     );
                 }
                 // A barely visible hit area keeps transparent corners resizable on Windows.
-                for p in [rect.min, rect.right_top(), rect.left_bottom(), rect.max] {
-                    ui.painter().rect_filled(
-                        egui::Rect::from_center_size(p, vec2(48., 48.)),
-                        0.,
-                        egui::Color32::from_black_alpha(2),
-                    );
+                if s.cfg.transparent {
+                    for p in [rect.min, rect.right_top(), rect.left_bottom(), rect.max] {
+                        ui.painter().rect_filled(
+                            egui::Rect::from_center_size(p, vec2(48., 48.)),
+                            0.,
+                            egui::Color32::from_black_alpha(2),
+                        );
+                    }
                 }
                 let response =
                     ui.interact(rect, ui.id().with("overlay"), egui::Sense::click_and_drag());
@@ -185,12 +199,19 @@ impl eframe::App for App {
                 }
                 if response.double_clicked() {
                     self.settings = true;
+                    self.background_open = false;
                 }
                 response.context_menu(|ui| {
                     self.hint = false;
                     ui.heading("PawDeck");
                     if ui.button("Controller & OBS…").clicked() {
                         self.settings = true;
+                        self.background_open = false;
+                        ui.close_menu();
+                    }
+                    if ui.button("Background color…").clicked() {
+                        self.background_open = true;
+                        self.settings = false;
                         ui.close_menu();
                     }
                     if ui.checkbox(&mut s.cfg.top, "Always on top").changed() {
@@ -215,6 +236,37 @@ impl eframe::App for App {
                 });
             });
         let mut done = false;
+        egui::Window::new("Background color")
+            .open(&mut self.background_open)
+            .anchor(egui::Align2::CENTER_CENTER, vec2(0., 0.))
+            .resizable(false)
+            .collapsible(false)
+            .default_width(234.)
+            .max_height(ctx.screen_rect().height() - 61.)
+            .vscroll(true)
+            .show(ctx, |ui| {
+                use egui::color_picker::{Alpha, color_picker_color32};
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut s.cfg.transparent, "Transparent");
+                    if ui.button("Done").clicked() {
+                        done = true;
+                    }
+                });
+                let [r, g, b] = s.cfg.background_rgb;
+                let mut color = egui::Color32::from_rgb(r, g, b);
+                if color_picker_color32(ui, &mut color, Alpha::Opaque)
+                    && color != egui::Color32::from_rgb(r, g, b)
+                {
+                    let [red, green, blue, _] = color.to_array();
+                    s.cfg.background_rgb = [red, green, blue];
+                    s.cfg.transparent = false;
+                }
+                ui.small("Applies to the window and OBS.");
+            });
+        if done {
+            self.background_open = false;
+        }
+        let mut done = false;
         egui::Window::new("PawDeck   /   Setup")
             .open(&mut self.settings)
             .anchor(egui::Align2::CENTER_CENTER, vec2(0., 0.))
@@ -233,7 +285,7 @@ impl eframe::App for App {
         if !self.settings {
             s.learn = None;
         }
-        if s.cfg != self.saved {
+        if s.cfg != self.saved && !ctx.input(|i| i.pointer.primary_down()) {
             let result = fs::create_dir_all(self.path.parent().unwrap())
                 .and_then(|_| fs::write(&self.path, serde_json::to_vec_pretty(&s.cfg)?));
             if result.is_err() {

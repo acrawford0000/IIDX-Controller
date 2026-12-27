@@ -1,6 +1,6 @@
 # PawDeck  ·  Chen
 
-A Rust desktop overlay for one seven-key IIDX or BMS player, with a separate transparent OBS view. Chen faces the controller. In 1P her left hand scratches on the viewer’s right. K1 is the rightmost white key from the viewer’s side. Use 2P for Chen’s right-hand platter. The four white keys stay closest to her.
+A Rust desktop overlay for one seven-key IIDX or BMS player, with a separate OBS view. Chen faces the controller. In 1P her left hand scratches on the viewer’s right. K1 is the rightmost white key from the viewer’s side. Use 2P for Chen’s right-hand platter. The four white keys stay closest to her.
 
 ![Chen playing the seven-key controller](Chen.gif)
 
@@ -13,6 +13,10 @@ A Rust desktop overlay for one seven-key IIDX or BMS player, with a separate tra
 - It starts with a simulated rhythm. Right-click → **Controller & OBS…** or press **F1**. Choose **Keyboard · focused window** to try Z S X D C F V for lanes 1–7 and A / G for scratch. Close setup and hold a chord while alternating A and G.
 - Drag the artwork to move. Drag a corner to resize, or right-click and choose a width. The drawing grows to fit while preserving its proportions. Escape closes setup. Right-click → **Quit** exits.
 
+## Background color
+
+Right-click the artwork and select **Background color…**. Pick a color or enter RGB values to switch to a solid background. Check **Transparent** to clear the background. Uncheck it to restore your last color. Both views update live, and PawDeck remembers your selection. Existing installations start transparent. If upgrading from 0.1.0, refresh the OBS Browser Source once.
+
 ## Connect a controller
 
 1. Choose the PC joystick mode supported by your game and controller. Close setup utilities that take exclusive device access. Select the device by name in PawDeck. Plugging in later is supported. If two controllers share a GUID, check their numbered order after reconnecting.
@@ -20,13 +24,13 @@ A Rust desktop overlay for one seven-key IIDX or BMS player, with a separate tra
 3. **Rotating axis** — Turn the platter slowly and select the axis whose number changes. The app handles signed 16-bit wraparound. Increase Threshold for drift or lower it for missed slow movement. Speed changes the visual rotation. Reverse flips direction.
 4. **Centered axis** — For a direction signal that returns to zero, enable Centered axis. Start with a threshold around 8000. **Two buttons or a hat** — Select Digital only and bind CCW and CW independently. If the controller reports both digital and analog scratch, clear the unused bindings.
 5. **Keyboard mode** — On Windows choose Keyboard · background. On Linux choose the readable input device shown with its /dev/input/event path. Use the same binding procedure. Linux needs read permission for that specific event device. Ask the system administrator for a device-specific seat rule if needed. Avoid granting access to every keyboard. The focused test keyboard needs no special permissions.
-6. Settings save in %APPDATA%/PawDeck/settings.json or $XDG_CONFIG_HOME/PawDeck/settings.json (normally ~/.config/PawDeck/settings.json). Switch back to Demo rhythm to stop monitoring the selected input. The background keyboard mode is opt-in and the choice persists. Avoid binding sensitive shortcuts. Raw typing is never written to a log.
+6. Settings save in %APPDATA%/PawDeck/settings.json or $XDG_CONFIG_HOME/PawDeck/settings.json (normally ~/.config/PawDeck/settings.json). Set PAWDECK_CONFIG to an absolute JSON file path to use a separate settings file. Switch back to Demo rhythm to stop monitoring the selected input. The background keyboard mode is opt-in and the choice persists. Avoid binding sensitive shortcuts. Raw typing is never written to a log.
 
 A simultaneous chord lights and depresses every held key. The lower seven lamps remain visible under the sleeves. Each hand follows the newest hit in its half. While scratching, the free hand tracks all lanes. Short taps remain visible for about 54 ms after release and the scratch pose holds for 115 ms after motion.
 
 ## Stream and pin
 
-With PawDeck running, add a Browser Source in OBS and paste **http://127.0.0.1:27879/** as the URL. Leave Local file off. Use **1600 × 960**, optionally at 60 FPS. The page is transparent and excludes setup, window controls and desktop hints. Refresh the source if OBS started before the app. One instance can serve the port at a time. The local server serves artwork and drawing commands on loopback. Other local processes can observe the animation.
+With PawDeck running, add a Browser Source in OBS and paste **http://127.0.0.1:27879/** as the URL. Leave Local file off. Use **1600 × 960**, optionally at 60 FPS. The page follows the background setting and excludes setup, window controls and desktop hints. Refresh the source if OBS started before the app. One instance can serve the port at a time. The local server serves artwork and drawing commands on loopback. Other local processes can observe the animation.
 
 On Windows right-click → **Always on top**. Borderless games work best. Exclusive fullscreen may cover ordinary windows. Native Wayland gives the compositor control of stacking. On KDE Plasma use a window rule with Detect Window Properties, choose PawDeck and set **Keep above**. For other compositors use their own pinning policy if available. The app ID is pawdeck and the title is PawDeck. The OBS source works independently of stacking.
 
@@ -39,6 +43,14 @@ The Windows build and loopback page were run on Windows. Tests include a virtual
 ## Build from source
 
 Use current stable Rust with Cargo. On Windows x64 install the MSVC C++ build tools and run `./build-windows.ps1` in PowerShell. It downloads the official SDL2 development archive and checks its SHA-256. On Debian or Ubuntu install `build-essential pkg-config libsdl2-dev libwayland-dev libxkbcommon-dev libegl1-mesa-dev libgl1-mesa-dev`. Run `cargo test --release --locked` then `cargo build --release --locked`. The executable is in target/release. The layered SVG art is embedded at build time.
+
+## Build and publish a release
+
+Run `release.py` on Windows x64 with Python 3.11+, Git, stable Rust MSVC, rustfmt, Clippy and the MSVC C++ tools. Install the Linux target once with `rustup target add x86_64-unknown-linux-gnu`. The script downloads checksum-pinned SDL2 and Debian 12 build inputs. It runs formatting, lint and test checks, builds both binaries, packages the committed source and generates SHA-256 checksums.
+
+1. Update the version in Cargo.toml, run `cargo check` to refresh Cargo.lock and commit your changes. Keep the checkout clean.
+2. Run `py -3.12 release.py` to build locally. Inspect `target/dist/vX.Y.Z/` (or the equivalent under CARGO_TARGET_DIR).
+3. Push the tested commit to main. With GitHub CLI authenticated, run `py -3.12 release.py --publish` to rebuild and publish to acrawford0000/IIDX-Controller. Add `--notes path/to/notes.md` for custom notes. The script checks remote main, refuses existing tags and verifies the uploaded asset digests.
 
 ## Design references
 
