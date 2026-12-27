@@ -1,3 +1,4 @@
+use crate::layout::Layout;
 use crate::motion::{Frame, Motion, Profile};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -10,6 +11,7 @@ use std::{
 #[serde(default)]
 pub struct Config {
     pub source: String,
+    pub layout: Layout,
     pub profiles: BTreeMap<String, Profile>,
     pub right: bool,
     pub top: bool,
@@ -20,6 +22,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             source: "demo".into(),
+            layout: Layout::Iidx,
             profiles: BTreeMap::new(),
             right: false,
             top: false,
@@ -36,6 +39,22 @@ impl Config {
 #[cfg(test)]
 mod background_tests {
     use super::*;
+    #[test]
+    fn existing_iidx_bindings_are_independent_of_mania_and_o2jam() {
+        let mut cfg = Config {
+            source: "joy:test".into(),
+            ..Default::default()
+        };
+        profile(&mut cfg).buttons[0] = 45;
+        for (i, layout) in Layout::ALL.iter().enumerate().skip(1) {
+            cfg.layout = *layout;
+            assert_eq!(profile(&mut cfg).buttons[0], 0);
+            profile(&mut cfg).buttons[0] = i as u16;
+        }
+        cfg.layout = Layout::Iidx;
+        assert_eq!(profile(&mut cfg).buttons[0], 45);
+        assert_eq!(cfg.profiles.len(), 9);
+    }
     #[test]
     fn older_settings_keep_their_layout_and_start_transparent() {
         let cfg: Config = serde_json::from_str(r#"{"right":true,"top":true}"#).unwrap();
@@ -72,23 +91,35 @@ pub struct State {
 pub type Shared = Arc<Mutex<State>>;
 pub fn profile(cfg: &mut Config) -> &mut Profile {
     let key = cfg.source.starts_with("key");
-    cfg.profiles.entry(cfg.source.clone()).or_insert_with(|| {
-        if key {
-            Profile {
-                axis: None,
-                buttons: if cfg!(windows) {
-                    [90, 83, 88, 68, 67, 70, 86, 65, 71]
-                } else {
-                    [44, 31, 45, 32, 46, 33, 47, 30, 34]
-                },
-                ..Default::default()
+    let layout = cfg.layout;
+    cfg.profiles
+        .entry(layout.profile_id(&cfg.source))
+        .or_insert_with(|| {
+            if key {
+                Profile {
+                    axis: None,
+                    buttons: layout.keyboard(),
+                    ..Default::default()
+                }
+            } else {
+                Profile::default()
             }
-        } else {
-            Profile::default()
-        }
-    })
+        })
 }
-fn demo(t: f64) -> [bool; 9] {
+fn demo(t: f64, layout: Layout) -> [bool; 9] {
+    if layout != Layout::Iidx {
+        let mut b = [false; 9];
+        let n = layout.lanes();
+        let beat = (t * 5.) as usize;
+        if (t * 5.).fract() < 0.62 {
+            let k = beat % n;
+            b[k] = true;
+            if beat % 4 == 3 {
+                b[n - 1 - k] = true;
+            }
+        }
+        return b;
+    }
     let n = (t * 6.) as usize;
     let mut b = [false; 9];
     if (t * 6.).fract() < 0.63 {
@@ -130,10 +161,14 @@ pub fn run(shared: Shared) -> Result<(), String> {
     let mut refresh = 0.;
     let mut previous: Vec<u16> = Vec::new();
     let mut last_axis = None;
+    let mut profile_id = String::new();
+    let mut active_layout = Layout::Iidx;
+    let mut held = Vec::with_capacity(12);
+    let mut axes = Vec::with_capacity(4);
     loop {
         let t = start.elapsed().as_secs_f64();
-        let mut held = Vec::new();
-        let mut axes = Vec::new();
+        held.clear();
+        axes.clear();
         for event in pump.poll_iter() {
             if let sdl2::event::Event::JoyButtonDown {
                 which, button_idx, ..
@@ -143,9 +178,19 @@ pub fn run(shared: Shared) -> Result<(), String> {
                 held.push(button_idx as u16);
             }
         }
-        let selected = shared.lock().unwrap().cfg.source.clone();
-        if source != selected || joy.as_ref().is_some_and(|j| !j.attached()) {
-            source = selected;
+        let changed = {
+            let state = shared.lock().expect("input state");
+            let changed = source != state.cfg.source;
+            if changed || active_layout != state.cfg.layout {
+                motion = Motion::default();
+                previous.clear();
+                source.clone_from(&state.cfg.source);
+                active_layout = state.cfg.layout;
+                profile_id = active_layout.profile_id(&source);
+            }
+            changed
+        };
+        if changed || joy.as_ref().is_some_and(|j| !j.attached()) {
             joy = None;
             #[cfg(target_os = "linux")]
             {
@@ -209,7 +254,7 @@ pub fn run(shared: Shared) -> Result<(), String> {
                 let codes = s
                     .cfg
                     .profiles
-                    .get(&source)
+                    .get(&profile_id)
                     .map(|p| p.buttons)
                     .unwrap_or_default();
                 drop(s);
@@ -242,7 +287,7 @@ pub fn run(shared: Shared) -> Result<(), String> {
             }
         }
         let mut s = shared.lock().unwrap();
-        if s.cfg.source != source {
+        if s.cfg.source != source || active_layout != s.cfg.layout {
             drop(s);
             continue;
         }
@@ -252,34 +297,51 @@ pub fn run(shared: Shared) -> Result<(), String> {
             profile(&mut s.cfg).buttons[slot] = key;
             s.learn = None;
         }
-        let p = profile(&mut s.cfg);
+        let local = s.local;
+        let right = s.cfg.right;
+        if !s.cfg.profiles.contains_key(&profile_id) {
+            profile(&mut s.cfg);
+        }
+        let p = &s.cfg.profiles[&profile_id];
         let buttons = if source == "demo" {
-            demo(t)
+            demo(t, active_layout)
         } else if source == "local" {
-            s.local
+            local
         } else {
             p.buttons.map(|code| held.contains(&code))
         };
-        let p = profile(&mut s.cfg);
-        let axis = p.axis.and_then(|i| axes.get(i).copied());
+        let axis = if active_layout == Layout::Iidx {
+            p.axis.and_then(|i| axes.get(i).copied())
+        } else {
+            None
+        };
         let mode = (p.axis, p.spring, p.reverse);
         if Some(mode) != last_axis {
             motion = Motion::default();
             last_axis = Some(mode);
         }
-        let right = s.cfg.right;
-        s.frame = motion.tick(t, buttons, axis, profile(&mut s.cfg), right);
-        s.status = if connected {
+        motion.layout = active_layout;
+        s.frame = motion.tick(t, buttons, axis, p, right);
+        let status = if connected {
             "Ready"
         } else {
             "Unavailable · retrying"
+        };
+        if s.status != status {
+            s.status.clear();
+            s.status.push_str(status);
         }
-        .into();
         previous.clone_from(&held);
-        s.held = held;
-        s.axes = axes;
+        std::mem::swap(&mut s.held, &mut held);
+        std::mem::swap(&mut s.axes, &mut axes);
         drop(s);
-        thread::sleep(Duration::from_millis(3));
+        thread::sleep(Duration::from_millis(
+            if source == "demo" || source == "local" {
+                8
+            } else {
+                3
+            },
+        ));
     }
 }
 

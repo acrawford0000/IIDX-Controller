@@ -1,13 +1,18 @@
 [package]
 name="pawdeck"
-version="0.2.0"
+version="0.3.0"
 edition="2024"
-rust-version="1.90"
+rust-version="1.92"
 
 [dependencies]
-base64="0.22"
-eframe={version="0.31.1",default-features=false,features=["default_fonts","glow","wayland","x11"]}
-resvg={version="0.45",default-features=false}
+egui="0.34.3"
+egui-winit={version="0.34.3",default-features=false,features=["clipboard","wayland","x11"]}
+winit={version="0.30",default-features=false,features=["rwh_06","wayland","wayland-dlopen","x11"]}
+egui_software_backend={version="0.0.3",default-features=false,features=["std"]}
+softbuffer={package="rustx-softbuffer", version="0.4.9",default-features=false,features=["wayland","wayland-dlopen","x11","x11-dlopen"]}
+bytemuck="1"
+tiny-skia="0.11"
+arrayvec={version="0.7",features=["serde"]}
 serde={version="1",features=["derive"]}
 serde_json="1"
 dirs="6"
@@ -19,6 +24,11 @@ windows-sys={version="0.60",features=["Win32_UI_Input_KeyboardAndMouse"]}
 
 [target.'cfg(target_os="linux")'.dependencies]
 evdev="0.13"
+
+[build-dependencies]
+base64="0.22"
+resvg={version="0.45",default-features=false}
+serde_json="1"
 
 [profile.release]
 strip=true

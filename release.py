@@ -132,7 +132,7 @@ def package(commit):
     linux = OUT / "PawDeck-Linux-x64.tar.gz"
     source = OUT / "PawDeck-source.zip"
     sums = OUT / "SHA256SUMS.txt"
-    docs = [Path(name) for name in ("README.md", "ThirdParty.txt", "SDL2-LICENSE.txt", "Chen.gif")]
+    docs = [Path(name) for name in ("README.md", "ThirdParty.txt", "SDL2-LICENSE.txt", "Chen.gif", "benchmark.py")]
     exe = TARGET / "release" / "pawdeck.exe"
     elf = TARGET / LINUX / "release" / "pawdeck"
     if not exe.read_bytes().startswith(b"MZ") or not elf.read_bytes().startswith(b"\x7fELF\x02"):

@@ -1,6 +1,6 @@
 # PawDeck  ·  Chen
 
-A Rust desktop overlay for one seven-key IIDX or BMS player, with a separate OBS view. Chen faces the controller. In 1P her left hand scratches on the viewer’s right. K1 is the rightmost white key from the viewer’s side. Use 2P for Chen’s right-hand platter. The four white keys stay closest to her.
+A Rust desktop overlay for IIDX, BMS, osu!mania and O2Jam, with a separate OBS view. Chen faces the controller. In 1P her left hand scratches on the viewer’s right. K1 is the rightmost white key from the viewer’s side. Use 2P for Chen’s right-hand platter. The four white keys stay closest to her.
 
 ![Chen playing the seven-key controller](Chen.gif)
 
@@ -9,9 +9,27 @@ A Rust desktop overlay for one seven-key IIDX or BMS player, with a separate OBS
 ## First run
 
 - **Windows x64** — Extract the whole ZIP and launch pawdeck.exe. Keep SDL2.dll beside it. The executable is unsigned.
-- **Linux x86-64** — Extract the archive and run `./pawdeck` from a graphical session. The supplied build needs glibc 2.35 or newer, SDL2, OpenGL/EGL and the desktop’s Wayland or X11 libraries. For Debian 12 or Ubuntu 24.04, install missing runtime packages with `sudo apt install libsdl2-2.0-0 libegl1 libgl1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-0`. Run the app as your regular user.
+- **Linux x86-64** — Extract the archive and run `./pawdeck` from a graphical session. The supplied build needs glibc 2.35 or newer, SDL2 and the desktop’s Wayland or X11 libraries. For Debian 12 or Ubuntu 24.04, install missing runtime packages with `sudo apt install libsdl2-2.0-0 libwayland-client0 libxkbcommon0 libxkbcommon-x11-0`. Run the app as your regular user.
 - It starts with a simulated rhythm. Right-click → **Controller & OBS…** or press **F1**. Choose **Keyboard · focused window** to try Z S X D C F V for lanes 1–7 and A / G for scratch. Close setup and hold a chord while alternating A and G.
 - Drag the artwork to move. Drag a corner to resize, or right-click and choose a width. The drawing grows to fit while preserving its proportions. Escape closes setup. Right-click → **Quit** exits.
+
+## Choose a controller
+
+Right-click → **Layout** or press **F1** and use the top dropdown. K1 is always on Chen’s left (viewer’s right). The straight key boxes have no platter. Each device remembers separate bindings for each layout. The focused keyboard uses the presets below. For custom bindings, select a background keyboard or joystick and click each lane.
+
+| Layout | Keyboard preset from Chen’s left to right |
+| --- | --- |
+| IIDX / BMS | Z S X D C F V with A and G for scratch |
+| osu!mania 1K | Space |
+| osu!mania 2K | F J |
+| osu!mania 3K | F Space J |
+| osu!mania 4K | D F J K |
+| osu!mania 5K | D F Space J K |
+| osu!mania 6K | S D F J K L |
+| osu!mania 7K | S D F Space J K L |
+| O2Jam 7K | S D F **Space** J K L with a wide center key closer to Chen |
+
+These are PawDeck presets. Match the bindings to your game. On upgrade, refresh any existing OBS Browser Source to load the new artwork.
 
 ## Background color
 
@@ -30,7 +48,7 @@ A simultaneous chord lights and depresses every held key. The lower seven lamps 
 
 ## Stream and pin
 
-With PawDeck running, add a Browser Source in OBS and paste **http://127.0.0.1:27879/** as the URL. Leave Local file off. Use **1600 × 960**, optionally at 60 FPS. The page follows the background setting and excludes setup, window controls and desktop hints. Refresh the source if OBS started before the app. One instance can serve the port at a time. The local server serves artwork and drawing commands on loopback. Other local processes can observe the animation.
+With PawDeck running, add a Browser Source in OBS and paste **http://127.0.0.1:27879/** as the URL. Leave Local file off. Use **1600 × 960**, optionally at 60 FPS. The page follows the background setting and excludes setup, window controls and desktop hints. Refresh the source if OBS started before the app. One instance can serve the port at a time. Set PAWDECK_OBS_PORT to another available port for a second instance. Use Copy URL in setup. The local server serves artwork and drawing commands on loopback. Other local processes can observe the animation.
 
 On Windows right-click → **Always on top**. Borderless games work best. Exclusive fullscreen may cover ordinary windows. Native Wayland gives the compositor control of stacking. On KDE Plasma use a window rule with Detect Window Properties, choose PawDeck and set **Keep above**. For other compositors use their own pinning policy if available. The app ID is pawdeck and the title is PawDeck. The OBS source works independently of stacking.
 
@@ -40,9 +58,23 @@ The input worker polls SDL2 joysticks separately from the renderer and consumes 
 
 The Windows build and loopback page were run on Windows. Tests include a virtual SDL joystick with multiple buttons, hat and axis, both deck layouts, scratch with a full chord, wraparound, jitter and release. Linux was cross-compiled and inspected, without a live compositor test. No physical IIDX hardware was available. Actual device modes and simultaneous game access need verification on your setup.
 
+## Memory and CPU check
+
+The desktop uses a software renderer with transparent buffers. Sprite PNGs and the OBS page are generated at compile time. The window caches scaled sprites, drops the unused deck, and skips unchanged frames.
+
+Run the bundled Python 3.11+ script from the extracted folder. It uses only the standard library, runs a fresh demo with temporary settings, then stops that demo. Use python3 on Linux or py on Windows.
+
+```sh
+python3 benchmark.py
+python3 benchmark.py --pid 1234 --seconds 30
+python3 benchmark.py --seconds 30 ./old/pawdeck ./new/pawdeck --json
+```
+
+PID mode observes a running process without closing it. Each result gives mean resident memory (Windows working set), lifetime peak, change during sampling and CPU as a percentage of one logical core. Compare identical window sizes, scaling and workloads. The default warmup is three seconds. On Wayland keep the window visible. The separate OBS browser process is excluded.
+
 ## Build from source
 
-Use current stable Rust with Cargo. On Windows x64 install the MSVC C++ build tools and run `./build-windows.ps1` in PowerShell. It downloads the official SDL2 development archive and checks its SHA-256. On Debian or Ubuntu install `build-essential pkg-config libsdl2-dev libwayland-dev libxkbcommon-dev libegl1-mesa-dev libgl1-mesa-dev`. Run `cargo test --release --locked` then `cargo build --release --locked`. The executable is in target/release. The layered SVG art is embedded at build time.
+Use Rust 1.92 or newer with Cargo. On Windows x64 install the MSVC C++ build tools and run `./build-windows.ps1` in PowerShell. It downloads the official SDL2 development archive and checks its SHA-256. On Debian or Ubuntu install `build-essential pkg-config libsdl2-dev libwayland-dev libxkbcommon-dev libegl1-mesa-dev libgl1-mesa-dev`. Run `cargo test --release --locked` then `cargo build --release --locked`. The executable is in target/release. The layered SVG art is embedded at build time.
 
 ## Build and publish a release
 
@@ -56,7 +88,7 @@ Run `release.py` on Windows x64 with Python 3.11+, Git, stable Rust MSVC, rustfm
 
 - [GAMO2 PHOENIXWAN](https://www.gamo2.com/en/product/phoenixwan/) and [arcin-infinitas firmware](https://github.com/kinetic-flow/arcin-infinitas) document different operating modes. These informed the mapper and do not certify individual controllers.
 - [SDL joystick axes](https://wiki.libsdl.org/SDL2/SDL_JoystickGetAxis), [background events](https://wiki.libsdl.org/SDL2/SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS), [Windows key state](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-getasynckeystate) and [Linux input events](https://docs.kernel.org/input/event-codes.html) describe the underlying inputs.
-- [Nuklear](https://github.com/Immediate-Mode-UI/Nuklear) leaves window integration to its host. Here eframe supplies the Rust window and rendering integration. See [winit window levels](https://docs.rs/winit/latest/winit/window/enum.WindowLevel.html), [KWin rules](https://docs.kde.org/stable_kf6/en/kwin/kcontrol/windowspecific/attributes.html) and [OBS Browser Source](https://obsproject.com/kb/Browser-Source).
+- [Nuklear](https://github.com/Immediate-Mode-UI/Nuklear) leaves window integration to its host. PawDeck uses winit, egui and an alpha-capable software buffer. See [winit window levels](https://docs.rs/winit/latest/winit/window/enum.WindowLevel.html), [KWin rules](https://docs.kde.org/stable_kf6/en/kwin/kcontrol/windowspecific/attributes.html) and [OBS Browser Source](https://obsproject.com/kb/Browser-Source).
 
 Fan-made chibi artwork based on the supplied Chen reference. Chen is a Touhou Project character by ZUN / Team Shanghai Alice. PawDeck is an unofficial fan project.
 

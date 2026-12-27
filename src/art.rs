@@ -32,6 +32,22 @@ pub fn sprites() -> Vec<Pixmap> {
     for fill in ["#5b516c", "#62ffde", "#ff9968"] {
         files.push(format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="42" height="18"><rect x="2" y="2" width="38" height="14" rx="6" fill="{fill}" stroke="#211c32" stroke-width="4"/></svg>"##));
     }
+    files.push(include_str!("../art/keys.svg").into());
+    // Straight key banks and the wider O2Jam center key.
+    for (width, face, base, shine) in [
+        (82, "#fff4df", "#b7a4c7", "#ffffff"),
+        (82, "#69f9de", "#1a998b", "#e6fffa"),
+        (82, "#594e79", "#28213c", "#897da7"),
+        (82, "#ff97be", "#c2467f", "#ffe5ef"),
+        (144, "#fbbb54", "#b66844", "#ffe794"),
+        (144, "#ffe976", "#ee8f4b", "#fffcd1"),
+    ] {
+        let w = width - 8;
+        let end = width - 15;
+        files.push(format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="104">
+    <g stroke="#211c32" stroke-width="6"><rect x="4" y="4" width="{w}" height="96" rx="11" fill="{base}"/><rect x="4" y="4" width="{w}" height="80" rx="11" fill="{face}"/></g>
+    <path d="M15 15H{end}" stroke="{shine}" stroke-width="6" stroke-linecap="round"/></svg>"##));
+    }
     files
         .iter()
         .map(|s| {

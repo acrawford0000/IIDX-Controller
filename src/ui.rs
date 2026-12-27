@@ -1,24 +1,23 @@
+use crate::layout::Layout;
 use crate::{
-    art,
     input::{self, Config, Shared, State},
     obs,
 };
-use eframe::egui::{self, Key, ViewportCommand as Cmd, pos2, vec2};
+use egui::{Key, ViewportCommand as Cmd, vec2};
 use std::{
     fs,
     path::PathBuf,
     sync::{Arc, Mutex},
     thread,
-    time::Duration,
 };
 pub struct App {
-    shared: Shared,
-    images: Vec<egui::TextureHandle>,
+    pub shared: Shared,
+
     settings: bool,
     background_open: bool,
     path: PathBuf,
     saved: Config,
-    obs: bool,
+    obs: Option<String>,
     notice: String,
     hint: bool,
 }
@@ -47,25 +46,7 @@ impl App {
             cfg: saved.clone(),
             ..Default::default()
         }));
-        let sprites = art::sprites();
-        let images = sprites
-            .iter()
-            .enumerate()
-            .map(|(i, p)| {
-                ctx.load_texture(
-                    i.to_string(),
-                    egui::ColorImage::from_rgba_premultiplied(
-                        [p.width() as usize, p.height() as usize],
-                        p.data(),
-                    ),
-                    Default::default(),
-                )
-            })
-            .collect();
-        let obs = obs::start(
-            shared.clone(),
-            sprites.iter().map(|p| p.encode_png().unwrap()).collect(),
-        );
+        let obs = obs::start(shared.clone());
         let s = shared.clone();
         thread::spawn(move || {
             if let Err(e) = input::run(s.clone()) {
@@ -74,7 +55,7 @@ impl App {
         });
         Self {
             shared,
-            images,
+
             settings: false,
             background_open: false,
             hint: !path.exists() || saved.source == "demo",
@@ -85,30 +66,37 @@ impl App {
         }
     }
 }
-impl eframe::App for App {
-    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
-        [0.; 4]
-    }
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        self.draw(ctx);
-    }
-}
 impl App {
-    fn draw(&mut self, ctx: &egui::Context) {
+    pub fn controls_open(&self) -> bool {
+        self.settings || self.background_open
+    }
+    pub fn draw(&mut self, root: &mut egui::Ui) {
+        let context = root.ctx().clone();
+        let ctx = &context;
         let mut s = self.shared.lock().unwrap();
-        s.local = ctx.input(|i| {
-            [
-                Key::Z,
-                Key::S,
-                Key::X,
-                Key::D,
-                Key::C,
-                Key::F,
-                Key::V,
-                Key::A,
-                Key::G,
-            ]
-            .map(|k| i.focused && i.key_down(k))
+        let keys = s.cfg.layout.keys();
+        s.local = ctx.input(|input| {
+            let mut local = [false; 9];
+            for (pressed, &k) in local.iter_mut().zip(keys) {
+                let key = match k {
+                    b' ' => Key::Space,
+                    b'A' => Key::A,
+                    b'S' => Key::S,
+                    b'D' => Key::D,
+                    b'F' => Key::F,
+                    b'G' => Key::G,
+                    b'J' => Key::J,
+                    b'K' => Key::K,
+                    b'L' => Key::L,
+                    b'Z' => Key::Z,
+                    b'X' => Key::X,
+                    b'C' => Key::C,
+                    b'V' => Key::V,
+                    _ => unreachable!("known layout key"),
+                };
+                *pressed = input.focused && input.key_down(key);
+            }
+            local
         });
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.settings = false;
@@ -121,37 +109,8 @@ impl App {
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show(ctx, |ui| {
+            .show_inside(root, |ui| {
                 let rect = ui.max_rect();
-                if let Some([r, g, b]) = s.cfg.background() {
-                    ui.painter()
-                        .rect_filled(rect, 0., egui::Color32::from_rgb(r, g, b));
-                }
-                let scale = (rect.width() / 800.).min(rect.height() / 480.);
-                let origin = rect.center() - vec2(400., 240.) * scale;
-                for &(id, x, y, flip) in &s.frame {
-                    if id == 12 {
-                        let a = origin + vec2(if flip { 506. } else { 294. }, 263.) * scale;
-                        let b = origin + vec2(x as f32, y as f32) * scale;
-                        for (w, r, g, blue) in [(59., 41, 25, 45), (44., 255, 248, 236)] {
-                            ui.painter().line_segment(
-                                [a, b],
-                                egui::Stroke::new(w * scale, egui::Color32::from_rgb(r, g, blue)),
-                            );
-                        }
-                        continue;
-                    }
-                    let img = &self.images[id];
-                    let dst = egui::Rect::from_min_size(
-                        origin + vec2(x as f32, y as f32) * scale,
-                        img.size_vec2() * (0.5 * scale),
-                    );
-                    let uv = egui::Rect {
-                        min: pos2(flip as u8 as f32, 0.),
-                        max: pos2((!flip) as u8 as f32, 1.),
-                    };
-                    ui.painter().image(img.id(), dst, uv, egui::Color32::WHITE);
-                }
                 if self.settings {
                     self.hint = false;
                 }
@@ -209,15 +168,18 @@ impl App {
                 response.context_menu(|ui| {
                     self.hint = false;
                     ui.heading("PawDeck");
+                    ui.menu_button(format!("Layout · {}", s.cfg.layout.name()), |ui| {
+                        choose_layout(ui, &mut s);
+                    });
                     if ui.button("Controller & OBS…").clicked() {
                         self.settings = true;
                         self.background_open = false;
-                        ui.close_menu();
+                        ui.close();
                     }
                     if ui.button("Background color…").clicked() {
                         self.background_open = true;
                         self.settings = false;
-                        ui.close_menu();
+                        ui.close();
                     }
                     if ui.checkbox(&mut s.cfg.top, "Always on top").changed() {
                         level(ctx, s.cfg.top);
@@ -225,13 +187,15 @@ impl App {
                     if cfg!(target_os = "linux") {
                         ui.small("On Wayland use a compositor rule.");
                     }
-                    ui.checkbox(&mut s.cfg.right, "2P  ·  Chen’s right, viewer’s left");
+                    if s.cfg.layout == Layout::Iidx {
+                        ui.checkbox(&mut s.cfg.right, "2P  ·  Chen’s right, viewer’s left");
+                    }
                     ui.separator();
                     ui.horizontal(|ui| {
                         for w in [400., 600., 800., 1000.] {
                             if ui.button(format!("{w}")).clicked() {
                                 ctx.send_viewport_cmd(Cmd::InnerSize(vec2(w, w * 0.6)));
-                                ui.close_menu();
+                                ui.close();
                             }
                         }
                     });
@@ -247,7 +211,7 @@ impl App {
             .resizable(false)
             .collapsible(false)
             .default_width(234.)
-            .max_height(ctx.screen_rect().height() - 61.)
+            .max_height(ctx.content_rect().height() - 61.)
             .vscroll(true)
             .show(ctx, |ui| {
                 use egui::color_picker::{Alpha, color_picker_color32};
@@ -278,10 +242,10 @@ impl App {
             .collapsible(false)
             .resizable(false)
             .default_width(340.)
-            .max_height(ctx.screen_rect().height() - 61.)
+            .max_height(ctx.content_rect().height() - 61.)
             .vscroll(true)
             .show(ctx, |ui| {
-                show_controls(ui, &mut s, &mut done, self.obs, &self.notice);
+                show_controls(ui, &mut s, &mut done, self.obs.as_deref(), &self.notice);
             });
 
         if done {
@@ -299,11 +263,32 @@ impl App {
             self.saved = s.cfg.clone();
         }
         drop(s);
-        ctx.request_repaint_after(Duration::from_millis(12));
     }
 }
 
-fn show_controls(ui: &mut egui::Ui, s: &mut State, done: &mut bool, obs: bool, notice: &str) {
+fn choose_layout(ui: &mut egui::Ui, s: &mut State) {
+    for layout in Layout::ALL {
+        if ui
+            .selectable_value(&mut s.cfg.layout, layout, layout.name())
+            .changed()
+        {
+            s.learn = None;
+            s.local = [false; 9];
+            ui.close();
+        }
+    }
+}
+fn show_controls(
+    ui: &mut egui::Ui,
+    s: &mut State,
+    done: &mut bool,
+    obs: Option<&str>,
+    notice: &str,
+) {
+    egui::ComboBox::from_id_salt("layout")
+        .width(330.)
+        .selected_text(s.cfg.layout.name())
+        .show_ui(ui, |ui| choose_layout(ui, s));
     let old = s.cfg.source.clone();
     let name = s
         .devices
@@ -323,15 +308,33 @@ fn show_controls(ui: &mut egui::Ui, s: &mut State, done: &mut bool, obs: bool, n
     }
     ui.label(&s.status);
     if s.cfg.source == "local" {
-        ui.label("Keys   Z S X D C F V     /     Scratch   A G");
+        if s.cfg.layout == Layout::Iidx {
+            ui.label("Keys   Z S X D C F V     /     Scratch   A G");
+        } else {
+            let names = s
+                .cfg
+                .layout
+                .keys()
+                .iter()
+                .map(|&k| {
+                    if k == b' ' {
+                        "Space".into()
+                    } else {
+                        char::from(k).to_string()
+                    }
+                })
+                .collect::<Vec<_>>();
+            ui.label(format!("Keys   {}", names.join("  ")));
+        }
     } else if s.cfg.source == "demo" {
         ui.label("Choose your controller above, or try the focused keyboard without hardware.");
     } else {
         let key = s.cfg.source.starts_with("key");
         ui.small("Click a binding, then press its input. Right-click to clear.");
+        let layout = s.cfg.layout;
         let p = input::profile(&mut s.cfg);
         ui.horizontal_wrapped(|ui| {
-            for (i, binding) in p.buttons.iter_mut().enumerate() {
+            for (i, binding) in p.buttons.iter_mut().take(layout.keys().len()).enumerate() {
                 let label = if i < 7 {
                     format!("K{}", i + 1)
                 } else if i == 7 {
@@ -359,6 +362,8 @@ fn show_controls(ui: &mut egui::Ui, s: &mut State, done: &mut bool, obs: bool, n
         });
         if !key {
             ui.label(format!("Pressed   {:?}", s.held));
+        }
+        if !key && layout == Layout::Iidx {
             ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut p.axis, None, "Digital only");
                 for (i, v) in s.axes.iter().enumerate() {
@@ -374,27 +379,31 @@ fn show_controls(ui: &mut egui::Ui, s: &mut State, done: &mut bool, obs: bool, n
                 );
             }
         }
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut p.reverse, "Reverse");
-            ui.add(egui::Slider::new(&mut p.gain, 0.2..=6.).text("Speed"));
-        });
+        if layout == Layout::Iidx {
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut p.reverse, "Reverse");
+                ui.add(egui::Slider::new(&mut p.gain, 0.2..=6.).text("Speed"));
+            });
+        }
         if ui.small_button("Reset bindings").clicked() {
-            s.cfg.profiles.remove(&old);
+            s.cfg.profiles.remove(&layout.profile_id(&old));
             s.learn = None;
         }
     }
     ui.separator();
-    ui.checkbox(&mut s.cfg.right, "2P  ·  Chen’s right, viewer’s left");
-    if obs {
+    if s.cfg.layout == Layout::Iidx {
+        ui.checkbox(&mut s.cfg.right, "2P  ·  Chen’s right, viewer’s left");
+    }
+    if let Some(url) = obs {
         ui.horizontal(|ui| {
             ui.label("OBS · 1600 × 960");
             if ui.button("Copy URL").clicked() {
-                ui.ctx().copy_text(obs::URL.into());
+                ui.ctx().copy_text(url.into());
             }
         });
-        ui.monospace(obs::URL);
+        ui.monospace(url);
     } else {
-        ui.label("OBS port 27879 busy. Close other copies.");
+        ui.label("OBS port unavailable. Check for another copy.");
     }
     if !notice.is_empty() {
         ui.label(notice);
@@ -407,21 +416,21 @@ fn show_controls(ui: &mut egui::Ui, s: &mut State, done: &mut bool, obs: bool, n
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Event, PointerButton, Pos2, RawInput};
+    use egui::{Event, PointerButton, Pos2, RawInput, pos2};
 
     #[test]
     fn right_click_picker_sets_color_and_restores_transparency() {
         let ctx = egui::Context::default();
-        ctx.style_mut(|style| style.animation_time = 0.);
+        ctx.global_style_mut(|style| style.animation_time = 0.);
         let path = std::env::temp_dir().join(format!("pawdeck-test-{}.json", std::process::id()));
         let mut app = App {
             shared: Shared::default(),
-            images: vec![],
+
             settings: false,
             background_open: false,
             path: path.clone(),
             saved: Config::default(),
-            obs: false,
+            obs: None,
             notice: String::new(),
             hint: false,
         };
@@ -432,7 +441,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let output = ctx.run(input, |ctx| app.draw(ctx));
+            let output = ctx.run_ui(input, |ctx| app.draw(ctx));
             output
                 .shapes
                 .into_iter()
