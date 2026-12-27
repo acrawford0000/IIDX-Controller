@@ -90,6 +90,11 @@ impl eframe::App for App {
         [0.; 4]
     }
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.draw(ctx);
+    }
+}
+impl App {
+    fn draw(&mut self, ctx: &egui::Context) {
         let mut s = self.shared.lock().unwrap();
         s.local = ctx.input(|i| {
             [
@@ -396,5 +401,81 @@ fn show_controls(ui: &mut egui::Ui, s: &mut State, done: &mut bool, obs: bool, n
     }
     if ui.button("Done").clicked() {
         *done = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, PointerButton, Pos2, RawInput};
+
+    #[test]
+    fn right_click_picker_sets_color_and_restores_transparency() {
+        let ctx = egui::Context::default();
+        ctx.style_mut(|style| style.animation_time = 0.);
+        let path = std::env::temp_dir().join(format!("pawdeck-test-{}.json", std::process::id()));
+        let mut app = App {
+            shared: Shared::default(),
+            images: vec![],
+            settings: false,
+            background_open: false,
+            path: path.clone(),
+            saved: Config::default(),
+            obs: false,
+            notice: String::new(),
+            hint: false,
+        };
+        let shared = app.shared.clone();
+        let mut frame = |events| {
+            let input = RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(720., 432.))),
+                events,
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| app.draw(ctx));
+            output
+                .shapes
+                .into_iter()
+                .filter_map(|s| {
+                    if let egui::Shape::Text(t) = s.shape {
+                        Some((t.galley.text().to_string(), t.pos + t.galley.size() / 2.))
+                    } else {
+                        None
+                    }
+                })
+                .collect::<std::collections::HashMap<_, _>>()
+        };
+        frame(vec![]);
+        let mut click = |pos, button| {
+            frame(vec![Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                frame(vec![Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers: Default::default(),
+                }]);
+            }
+            frame(vec![]);
+            frame(vec![])
+        };
+        let menu = click(pos2(100., 100.), PointerButton::Secondary);
+        let picker = click(menu["Background color…"], PointerButton::Primary);
+
+        let checkbox = picker["Transparent"];
+        assert_eq!(shared.lock().unwrap().cfg.background(), None);
+        click(checkbox + vec2(0., 130.), PointerButton::Primary);
+        let selected = shared
+            .lock()
+            .unwrap()
+            .cfg
+            .background()
+            .expect("chosen color");
+        assert_ne!(selected, Config::default().background_rgb);
+        click(checkbox, PointerButton::Primary);
+        let saved: Config = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        fs::remove_file(path).unwrap();
+        assert!(saved.transparent);
+        assert_eq!(saved.background_rgb, selected);
     }
 }
