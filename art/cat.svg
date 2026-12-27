@@ -1,0 +1,28 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="540" height="340">
+<defs>
+<linearGradient id="hair" x2="0" y2="1"><stop stop-color="#713e3c"/><stop offset="1" stop-color="#412334"/></linearGradient>
+<linearGradient id="hat" x2="0" y2="1"><stop stop-color="#37b799"/><stop offset="1" stop-color="#15716c"/></linearGradient>
+<g id="ear"><path fill="#432838" d="M122 121Q95 72 84 10Q145 24 193 80Z"/><path fill="#ff9a92" stroke="none" d="M130 106L100 28L169 80Z"/><path fill="#fff1d9" stroke="none" d="M126 94L112 63L128 69L125 51L157 78Z"/></g>
+<g id="locks"><path fill="url(#hair)" d="M151 81Q92 99 103 174L87 213L111 202Q103 237 145 263L141 229L177 254L178 207L155 161Z"/>
+<path fill="#a66150" stroke="none" d="M119 154Q110 200 133 218Q122 185 135 154Z"/></g>
+</defs>
+<g stroke="#29192d" stroke-width="9" stroke-linejoin="round" stroke-linecap="round">
+<path fill="#d83842" d="M131 320Q147 224 224 223H316Q393 224 409 320Z"/>
+<path fill="#ffefdd" d="M143 262Q103 244 92 326H187L191 268ZM397 262Q437 244 448 326H353L349 268Z"/>
+<path fill="#ffc342" stroke-width="6" d="M270 255Q197 212 206 279L247 274L233 304L270 288L307 304L293 274L334 279Q343 212 270 255Z"/>
+<circle cx="270" cy="264" r="15" fill="#fff2a5" stroke-width="6"/>
+<use xlink:href="#locks"/><use xlink:href="#locks" transform="translate(540) scale(-1 1)"/>
+<path fill="#ffebd3" d="M131 158Q126 249 270 249T409 158Q409 82 270 82T131 158Z"/>
+<g fill="#ff9895" stroke="none"><ellipse cx="174" cy="201" rx="22" ry="10"/><ellipse cx="366" cy="201" rx="22" ry="10"/></g>
+<path stroke="#f47c79" stroke-width="4" d="M169 197l-5 8m16-8-5 8m186-8-5 8m16-8-5 8"/>
+<path fill="#ff8992" stroke-width="6" d="M250 199Q270 187 290 199Q286 227 270 227T250 199Z"/>
+<path fill="#ffebd3" stroke-width="7" d="M237 190Q249 208 270 190Q291 208 303 190"/>
+<path fill="url(#hair)" d="M119 134Q119 53 270 54T421 134L410 220Q370 182 361 123L343 142Q309 131 307 110Q304 133 276 146L260 114Q241 142 210 143L215 114Q177 137 152 188L132 209Z"/>
+<path stroke="#ac6953" stroke-width="9" d="M156 135l11-12m7 2 9-9m152-5 9 9m33 5 8 10"/>
+<path fill="url(#hat)" d="M123 88Q90 61 148 43Q169 7 215 21Q261 -5 306 16Q365 4 389 41Q454 60 411 99L381 87Q350 111 321 91Q294 112 264 91Q227 112 203 89Q166 108 150 84Z"/>
+<path fill="none" stroke="#13615c" stroke-width="8" d="M163 69Q264 91 381 66M206 75l-6 12m61-8 1 10m60-12 6 13"/>
+<path fill="none" stroke="#78dcb4" stroke-width="10" d="M206 40Q224 35 232 37m14-5 8-1"/>
+<use xlink:href="#ear"/><use xlink:href="#ear" transform="translate(540) scale(-1 1)"/>
+<path fill="none" stroke-width="17" d="M442 50a20 20 0 1 1-17 26"/>
+<path fill="none" stroke="#ffca45" stroke-width="8" d="M442 50a20 20 0 1 1-17 26"/>
+</g></svg>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="210">
+<g stroke="#211c32" stroke-width="9" stroke-linejoin="round">
+<path fill="#373148" d="M15 145L67 25H733L785 145V181Q785 201 764 201H36Q15 201 15 181Z"/>
+<path fill="#595472" d="M69 9H731Q744 9 747 22L785 146Q788 167 765 167H35Q12 167 15 146L53 22Q56 9 69 9Z"/>
+<path fill="#302b45" stroke-width="5" d="M344 22H710L748 151H328Z"/>
+<ellipse cx="185" cy="91" rx="137" ry="70" fill="#252138"/>
+<ellipse cx="185" cy="86" rx="128" ry="62" fill="#151429" stroke="#64e9db" stroke-width="5"/>
+<ellipse cx="185" cy="86" rx="112" ry="53" stroke="#817a96" stroke-width="6" stroke-dasharray="5 8"/>
+<ellipse cx="185" cy="86" rx="93" ry="42" stroke="#3b3551" stroke-width="4"/>
+<ellipse cx="185" cy="86" rx="62" ry="29" stroke="#3b3551" stroke-width="4"/>
+<ellipse cx="185" cy="86" rx="48" ry="22" fill="#ff8659" stroke-width="5"/>
+<ellipse cx="185" cy="86" rx="12" ry="6" fill="#fff7dc" stroke-width="4"/>
+<path stroke="#65f6d7" stroke-linecap="round" stroke-width="6" d="M40 184H299"/>
+<path stroke="#aaa0c6" stroke-width="5" d="M320 184h18" stroke-dasharray="7 6"/>
+</g></svg>
